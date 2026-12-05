@@ -969,6 +969,16 @@
 
           <!-- Admin Dashboard Content (Shown when logged in) -->
           <div id="admin-workspace" class="hidden space-y-5">
+            <!-- Firebase Info Strip di Panel Admin -->
+            <div class="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2 font-semibold text-adaptive-main">
+                <i data-lucide="flame" class="w-4 h-4 text-amber-500"></i>
+                <span>Status Database Firebase:</span>
+                <span id="admin-firebase-badge" class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 font-bold">Mode Preview (Simulasi)</span>
+              </div>
+              <span id="admin-firebase-project" class="text-adaptive-muted font-mono">Project ID: -</span>
+            </div>
+
             <!-- Admin Header -->
             <div class="glass-panel rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -1443,15 +1453,15 @@
     // KONFIGURASI APLIKASI
     const IS_PREVIEW = false; // Ubah menjadi false SAAT DEPLOY / PUBLISH agar terhubung murni ke Firebase tanpa data dummy
 
-    // PASTE FIREBASE CONFIG ANDA DI SINI
+    // KODE FIREBASE (Ganti nilai di bawah ini dengan konfigurasi dari Firebase Console > Project Settings)
     const firebaseConfig = {
-  apiKey: "AIzaSyAcyAX6G62iuvj_rANqA0M7DLqX3cKDrC0",
-  authDomain: "asas-4e732.firebaseapp.com",
-  projectId: "asas-4e732",
-  storageBucket: "asas-4e732.firebasestorage.app",
-  messagingSenderId: "289217576476",
-  appId: "1:289217576476:web:2412de97fb372bf32969d9"
-};
+      apiKey: "AIzaSyCZjPjZlAoS9qTIpedZRK6vNLsKe9kDZUw",
+      authDomain: "nilaibaru.firebaseapp.com",
+      projectId: "nilaibaru",
+      storageBucket: "nilaibaru.firebasestorage.app",
+      messagingSenderId: "18630002393",
+      appId: "1:18630002393:web:22f8023de40563909360c8"
+    };
 
     // ==================== APPLICATION STATE ====================
     let app = null;
@@ -1720,18 +1730,7 @@
           await setDoc(
             doc(db, 'pengaturan', 'dashboard_config'),
             {
-              appName: dashboardConfig.appName,
-              appTagline: dashboardConfig.appTagline,
-              isPublished: dashboardConfig.isPublished,
-              pesanProses: dashboardConfig.pesanProses,
-              showUjian: dashboardConfig.showUjian,
-              showKehadiran: dashboardConfig.showKehadiran,
-              showTugas: dashboardConfig.showTugas,
-              showStats: dashboardConfig.showStats,
-              judulUtama: dashboardConfig.judulUtama,
-              subJudul: dashboardConfig.subJudul,
-              temaWarna: dashboardConfig.temaWarna,
-              colorMode: dashboardConfig.colorMode,
+              ...dashboardConfig,
               updatedAt: serverTimestamp()
             },
             { merge: true }
@@ -1739,10 +1738,12 @@
         }
 
         applyConfigToUI();
+        refreshFilterDropdowns();
+        syncClassAndMapelFormDropdowns();
         renderAllTables();
         showCenterConfirmation(
-          'Pengaturan Disimpan',
-          'Tampilan dashboard, status publikasi, dan komponen nilai berhasil diperbarui.',
+          'Pengaturan Tersimpan',
+          'Pengaturan tampilan, status publikasi, dan komponen nilai berhasil disimpan.',
           'success'
         );
       } catch (err) {
@@ -1750,8 +1751,42 @@
       }
     };
 
+    function updateFirebaseStatusUI(stateType, detailText) {
+      const dotEl = document.getElementById('firebase-status-dot');
+      const textEl = document.getElementById('firebase-status-text');
+      const adminBadgeEl = document.getElementById('admin-firebase-badge');
+      const adminProjEl = document.getElementById('admin-firebase-project');
+
+      const projId = firebaseConfig && firebaseConfig.projectId ? firebaseConfig.projectId : '-';
+      if (adminProjEl) adminProjEl.textContent = `Project ID: ${projId}`;
+
+      if (stateType === 'connected') {
+        if (dotEl) dotEl.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        if (textEl) textEl.textContent = detailText || `Terhubung (${projId})`;
+        if (adminBadgeEl) {
+          adminBadgeEl.className = 'px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-bold';
+          adminBadgeEl.textContent = 'Terhubung ke Firebase';
+        }
+      } else if (stateType === 'error') {
+        if (dotEl) dotEl.className = 'w-2 h-2 rounded-full bg-rose-500';
+        if (textEl) textEl.textContent = detailText || 'Belum terkonfigurasi';
+        if (adminBadgeEl) {
+          adminBadgeEl.className = 'px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 font-bold';
+          adminBadgeEl.textContent = 'Config Belum Diisi';
+        }
+      } else {
+        if (dotEl) dotEl.className = 'w-2 h-2 rounded-full bg-amber-500';
+        if (textEl) textEl.textContent = detailText || 'Mode Preview (Simulasi)';
+        if (adminBadgeEl) {
+          adminBadgeEl.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 font-bold';
+          adminBadgeEl.textContent = 'Mode Preview (Simulasi)';
+        }
+      }
+    }
+
     // ==================== FIREBASE REALTIME LISTENERS ====================
     function setupFirebaseListeners() {
+      updateFirebaseStatusUI('connected', `Firestore aktif (${firebaseConfig.projectId})`);
       onAuthStateChanged(auth, (user) => {
         if (user) {
           isAdminAuthenticated = true;
@@ -2209,6 +2244,8 @@
     let splashCurrentPercent = 0;
     let isBackendDataReady = false;
     let splashIntervalId = null;
+    let splashMaxTimeoutId = null;
+    let isSplashFinished = false;
 
     const sundaneseLoadingStages = [
       { min: 0, title: 'Wilujeng Sumping!', sub: 'Nuju mukakeun panto gerbang hasil diajar barudak...', step: 'Ngamimitian sistem...' },
@@ -2218,87 +2255,173 @@
       { min: 100, title: 'Parantos Siap! Mangga Tingali', sub: 'Hatur nuhun parantos ngantosan. Wilujeng ningali hasil ujian.', step: 'Rengse 100%!' }
     ];
 
+    function refreshIconsSafely() {
+      try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      } catch (_) {}
+    }
+
+    function hideSplashOverlayImmediate() {
+      try {
+        const splashEl = document.getElementById('app-splash-loader');
+        if (splashEl) {
+          splashEl.classList.add('splash-fade-exit');
+          splashEl.style.opacity = '0';
+          splashEl.style.pointerEvents = 'none';
+          setTimeout(() => {
+            if (splashEl) {
+              splashEl.classList.add('hidden');
+              splashEl.style.display = 'none';
+            }
+          }, 300);
+        }
+      } catch (_) {}
+    }
+
     function updateSplashUI(percentVal) {
-      const clamped = Math.min(100, Math.max(0, Math.round(percentVal)));
-      const fillEl = document.getElementById('splash-progress-fill');
-      const pctEl = document.getElementById('splash-percent-text');
-      const titleEl = document.getElementById('splash-sunda-title');
-      const subEl = document.getElementById('splash-sunda-subtitle');
-      const stepEl = document.getElementById('splash-step-label');
+      try {
+        const clamped = Math.min(100, Math.max(0, Math.round(percentVal)));
+        const fillEl = document.getElementById('splash-progress-fill');
+        const pctEl = document.getElementById('splash-percent-text');
+        const titleEl = document.getElementById('splash-sunda-title');
+        const subEl = document.getElementById('splash-sunda-subtitle');
+        const stepEl = document.getElementById('splash-step-label');
 
-      if (fillEl) fillEl.style.width = `${clamped}%`;
-      if (pctEl) pctEl.textContent = `${clamped}%`;
+        if (fillEl) fillEl.style.width = `${clamped}%`;
+        if (pctEl) pctEl.textContent = `${clamped}%`;
 
-      let activeStage = sundaneseLoadingStages[0];
-      for (const st of sundaneseLoadingStages) {
-        if (clamped >= st.min) activeStage = st;
-      }
-      if (titleEl) titleEl.textContent = activeStage.title;
-      if (subEl) subEl.textContent = activeStage.sub;
-      if (stepEl) stepEl.textContent = activeStage.step;
+        let activeStage = sundaneseLoadingStages[0];
+        for (const st of sundaneseLoadingStages) {
+          if (clamped >= st.min) activeStage = st;
+        }
+        if (titleEl) titleEl.textContent = activeStage.title;
+        if (subEl) subEl.textContent = activeStage.sub;
+        if (stepEl) stepEl.textContent = activeStage.step;
+      } catch (_) {}
     }
 
     function finishSplashScreen() {
+      if (isSplashFinished) return;
+      isSplashFinished = true;
+
       if (splashIntervalId) {
         clearInterval(splashIntervalId);
         splashIntervalId = null;
       }
+      if (splashMaxTimeoutId) {
+        clearTimeout(splashMaxTimeoutId);
+        splashMaxTimeoutId = null;
+      }
+
       splashCurrentPercent = 100;
       updateSplashUI(100);
 
       setTimeout(() => {
-        const splashEl = document.getElementById('app-splash-loader');
-        if (splashEl && !splashEl.classList.contains('hidden')) {
-          splashEl.classList.add('splash-fade-exit');
-          setTimeout(() => {
-            splashEl.classList.add('hidden');
-          }, 560);
-        }
-      }, 420);
+        hideSplashOverlayImmediate();
+      }, 250);
     }
 
     function startSplashScreenProgress() {
-      updateSplashUI(0);
-      splashIntervalId = setInterval(() => {
+      isSplashFinished = false;
+      splashCurrentPercent = 2;
+      updateSplashUI(splashCurrentPercent);
+
+      if (splashIntervalId) {
+        clearInterval(splashIntervalId);
+        splashIntervalId = null;
+      }
+      if (splashMaxTimeoutId) {
+        clearTimeout(splashMaxTimeoutId);
+        splashMaxTimeoutId = null;
+      }
+
+      // Gunakan requestAnimationFrame + interval cadangan agar tetap jalan meskipun timer dibatasi lingkungan deploy
+      let lastTick = performance.now();
+      const tickProgress = (now) => {
+        if (isSplashFinished) return;
+        const deltaMs = Math.max(16, now - lastTick);
+        lastTick = now;
+        const stepFactor = deltaMs / 70;
+
         if (isBackendDataReady) {
-          // Percepat menuju 100% setelah data benar-benar siap
-          splashCurrentPercent += 9;
+          splashCurrentPercent += 14 * stepFactor;
+          if (splashCurrentPercent >= 100) {
+            finishSplashScreen();
+            return;
+          }
+          updateSplashUI(splashCurrentPercent);
+        } else {
+          if (splashCurrentPercent < 55) {
+            splashCurrentPercent += 4.5 * stepFactor;
+          } else if (splashCurrentPercent < 82) {
+            splashCurrentPercent += 2.5 * stepFactor;
+          } else if (splashCurrentPercent < 94) {
+            splashCurrentPercent += 1.2 * stepFactor;
+          }
+          updateSplashUI(splashCurrentPercent);
+        }
+
+        requestAnimationFrame(tickProgress);
+      };
+
+      requestAnimationFrame(tickProgress);
+
+      splashIntervalId = setInterval(() => {
+        if (isSplashFinished) return;
+        if (isBackendDataReady) {
+          splashCurrentPercent += 16;
           if (splashCurrentPercent >= 100) {
             finishSplashScreen();
           } else {
             updateSplashUI(splashCurrentPercent);
           }
-        } else {
-          // Naik bertahap hingga maksimal 92% sambil menunggu data Firebase siap
-          if (splashCurrentPercent < 60) {
-            splashCurrentPercent += 4;
-          } else if (splashCurrentPercent < 85) {
-            splashCurrentPercent += 2;
-          } else if (splashCurrentPercent < 92) {
-            splashCurrentPercent += 1;
-          }
+        } else if (splashCurrentPercent < 94) {
+          splashCurrentPercent += 3;
           updateSplashUI(splashCurrentPercent);
         }
-      }, 75);
+      }, 80);
 
-      // Pengaman fallback maksimal 6 detik jika koneksi sangat lambat
-      setTimeout(() => {
-        if (!isBackendDataReady) {
-          isBackendDataReady = true;
-        }
-      }, 6000);
+      // Pengaman tegas maksimal 2.5 detik agar tidak pernah stagnan di 0% atau menggantung saat di-deploy
+      splashMaxTimeoutId = setTimeout(() => {
+        isBackendDataReady = true;
+        finishSplashScreen();
+      }, 2500);
+    }
+
+    function isFirebaseConfigPlaceholder() {
+      const apiKey = String(firebaseConfig?.apiKey || '');
+      const projectId = String(firebaseConfig?.projectId || '');
+      return (
+        !apiKey ||
+        apiKey.includes('CONTOH') ||
+        apiKey.includes('ISI_DENGAN') ||
+        !projectId ||
+        projectId.includes('nama-project') ||
+        projectId.includes('ISI_DENGAN')
+      );
     }
 
     function initApp() {
-      lucide.createIcons();
       startSplashScreenProgress();
+      refreshIconsSafely();
+
+      try {
+        applyConfigToUI();
+        resetStudentForm();
+        refreshFilterDropdowns();
+        renderAllTables();
+      } catch (uiInitErr) {
+        console.warn('Inisialisasi awal UI:', uiInitErr);
+      }
 
       if (IS_PREVIEW) {
-        document.getElementById('sidebar-preview-badge').classList.remove('hidden');
-        document.getElementById('mobile-preview-banner').classList.remove('hidden');
-        document.getElementById('login-preview-hint').classList.remove('hidden');
+        updateFirebaseStatusUI('preview', `Preview aktif • Project: ${firebaseConfig.projectId}`);
+        document.getElementById('sidebar-preview-badge')?.classList.remove('hidden');
+        document.getElementById('mobile-preview-banner')?.classList.remove('hidden');
+        document.getElementById('login-preview-hint')?.classList.remove('hidden');
 
-        // Maksimal 2 data dummy in-memory untuk demonstrasi
         studentsList = [
           {
             id: 'demo-1',
@@ -2330,21 +2453,43 @@
         resetStudentForm();
         refreshFilterDropdowns();
         renderAllTables();
+        refreshIconsSafely();
 
-        // Tandai data siap setelah simulasi inisialisasi selesai
         setTimeout(() => {
           isBackendDataReady = true;
-        }, 1200);
+        }, 700);
       } else {
         try {
+          if (isFirebaseConfigPlaceholder()) {
+            updateFirebaseStatusUI('error', 'Isi firebaseConfig asli terlebih dahulu');
+            showToast('Perhatian: firebaseConfig masih berisi data contoh. Ganti dengan konfigurasi proyek Firebase Anda.', 'error');
+            setTimeout(() => {
+              isBackendDataReady = true;
+              finishSplashScreen();
+            }, 900);
+            return;
+          }
+
+          updateFirebaseStatusUI('connected', `Menghubungkan ke ${firebaseConfig.projectId}...`);
           app = initializeApp(firebaseConfig);
           auth = getAuth(app);
           db = getFirestore(app);
 
           setupFirebaseListeners();
+
+          // Pastikan splash tetap selesai meskipun Firestore lambat merespons pada jaringan pertama kali
+          setTimeout(() => {
+            if (!isBackendDataReady) {
+              isBackendDataReady = true;
+            }
+          }, 2000);
         } catch (err) {
-          isBackendDataReady = true;
+          updateFirebaseStatusUI('error', 'Konfigurasi Firebase belum valid');
           showToast('Konfigurasi Firebase belum valid. Periksa firebaseConfig Anda.', 'error');
+          setTimeout(() => {
+            isBackendDataReady = true;
+            finishSplashScreen();
+          }, 900);
         }
       }
     }
